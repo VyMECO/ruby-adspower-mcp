@@ -45,6 +45,7 @@ The server reads the following environment variables (load them via `.env` or ex
 | `ADSPOWER_HOST` |  | Local API host (default `http://127.0.0.1`). |
 | `ADSPOWER_PORT` |  | Local API port (default `50325`). |
 | `ADSPOWER_HEADLESS` |  | Default headless mode (`true` / `false`, default `false`). |
+| `ADSPOWER_OPTIMIZE` |  | Prefilter DOM snapshots before returning them to the agent (`1` / `true` by default; `0` / `false` disables it). |
 | `ADSPOWER_SERVER_LOG` |  | Where AdsPower server logs should go (default `~/adspower-client.log`). |
 
 Example `.env`:
@@ -54,7 +55,18 @@ ADSPOWER_API_KEY=xxxxxxxxxxxxxxxx
 ADSPOWER_HOST=http://127.0.0.1
 ADSPOWER_PORT=50325
 ADSPOWER_HEADLESS=false
+ADSPOWER_OPTIMIZE=true
 ```
+
+## DOM optimization (token savings)
+When `ADSPOWER_OPTIMIZE` is enabled (default), `adspower.dom_snapshot` prefilters the DOM before returning it to the agent:
+
+- Removes non-essential tags: `script`, `style`, `noscript`, `svg`, `canvas`, `template`, `link`, `meta`, `base`, `source`, `track`, `object`, `embed`.
+- Removes HTML comments, hidden elements (`hidden`, `aria-hidden="true"`, inline `display:none` / `visibility:hidden`).
+- Strips non-essential attributes (`data-*`, inline `style`, event handlers, etc.) and `data:` / `javascript:` URLs, keeping functional attributes (`id`, `class`, `name`, `type`, `value`, `href`, `src`, `action`, `placeholder`, etc.).
+- Collapses whitespace in text nodes.
+
+This applies to document snapshots (`html`) and element snapshots (`outer_html`, `text`, `attributes`). The response includes `optimized: true` when prefiltration was applied. Set `ADSPOWER_OPTIMIZE=false` to return the raw DOM.
 
 ## Registering with Copilot (workspace scoped)
 Add `.vscode/mcp.json` to your project that uses this browser automation:
@@ -113,7 +125,7 @@ I already launched a browser from `profile.rb`. Use adspower.attach_session with
 | `adspower.stop_session` | Stops/detaches session. Stops browser for MCP-owned sessions; attached sessions are detached unless forced. |
 | `adspower.detach_session` | Detaches MCP from the session and keeps the external browser running. |
 | `adspower.navigate` | Calls `driver.get(url)` so Copilot can load local builds or remote staging URLs. |
-| `adspower.dom_snapshot` | Returns full HTML or a limited set of nodes found via CSS/XPath/ID/class selectors. |
+| `adspower.dom_snapshot` | Returns full HTML or a limited set of nodes found via CSS/XPath/ID/class selectors. Prefiltred when `ADSPOWER_OPTIMIZE` is enabled. |
 | `adspower.execute_script` | Runs arbitrary JavaScript in the tab to check DOM state, fire events, or mutate the UI. |
 | `adspower.run_workflow` | Evaluates Ruby automation snippets with the Selenium `driver` object already bound. Ideal for RPA flows (click/type/submit, assert, retry). |
 

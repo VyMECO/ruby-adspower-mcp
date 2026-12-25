@@ -214,7 +214,7 @@ module RubyAdsPowerMCP
         },
         {
           name: "adspower.dom_snapshot",
-          description: "Capture the full DOM or specific nodes using a locator.",
+          description: "Capture the full DOM or specific nodes using a locator. Output is prefiltred when ADSPOWER_OPTIMIZE is enabled.",
           input_schema: {
             type: "object",
             required: ["profile_id"],

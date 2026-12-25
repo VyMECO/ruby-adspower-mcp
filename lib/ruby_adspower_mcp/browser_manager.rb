@@ -4,11 +4,13 @@ require "time"
 require "logger"
 require "selenium-webdriver"
 require "adspower-client"
+require_relative "dom_optimizer"
 
 module RubyAdsPowerMCP
   class BrowserManager
     DEFAULT_HEADLESS = false
     DEFAULT_READ_TIMEOUT = 180
+    DEFAULT_OPTIMIZE = true
 
     Session = Struct.new(:driver, :headless, :started_at, :owned_by_mcp, keyword_init: true)
 
@@ -104,24 +106,22 @@ module RubyAdsPowerMCP
 
     def dom_snapshot(profile_id, locator: nil, max_nodes: 20, headless: default_headless?)
       driver = driver_for(profile_id, headless: headless)
+      optimized = optimize_dom?
       if locator.nil?
+        html = optimized ? DomOptimizer.optimize_document(driver) : driver.page_source
         return {
           profile_id: profile_id,
           mode: "document",
           node_count: nil,
-          html: driver.page_source
+          optimized: optimized,
+          html: html
         }
       end
 
       elements = resolve_elements(driver, locator)
       limited = elements.first([max_nodes, 1].max)
       serialized = limited.map do |element|
-        {
-          tag_name: element.tag_name,
-          text: element.text,
-          outer_html: element.attribute("outerHTML"),
-          attributes: serialized_attributes(element)
-        }
+        serialize_element(driver, element, optimized: optimized)
       end
 
       {
@@ -130,7 +130,8 @@ module RubyAdsPowerMCP
         selector: locator,
         node_count: elements.size,
         nodes: serialized,
-        truncated: elements.size > limited.size
+        truncated: elements.size > limited.size,
+        optimized: optimized
       }
     end
 
@@ -210,8 +211,27 @@ module RubyAdsPowerMCP
       # best effort
     end
 
-    def serialized_attributes(element)
-      element.attribute("outerHTML")
+    def serialize_element(driver, element, optimized:)
+      text = element.text
+      attributes = serialized_attributes(driver, element)
+
+      if optimized
+        text = DomOptimizer.optimize_text(text)
+        outer_html = DomOptimizer.optimize_element(driver, element)
+        attributes = DomOptimizer.optimize_attributes(attributes)
+      else
+        outer_html = element.attribute("outerHTML")
+      end
+
+      {
+        tag_name: element.tag_name,
+        text: text,
+        outer_html: outer_html,
+        attributes: attributes
+      }
+    end
+
+    def serialized_attributes(driver, element)
       script = <<~JS
         const attrs = arguments[0].attributes;
         const output = {};
@@ -220,7 +240,7 @@ module RubyAdsPowerMCP
         }
         return output;
       JS
-      element.driver.execute_script(script, element)
+      driver.execute_script(script, element)
     rescue
       {}
     end
@@ -258,6 +278,15 @@ module RubyAdsPowerMCP
       raw = env.fetch("ADSPOWER_HEADLESS", nil)
       return DEFAULT_HEADLESS if raw.nil?
       %w[1 true yes].include?(raw.to_s.strip.downcase)
+    end
+
+    def optimize_dom?
+      raw = env.fetch("ADSPOWER_OPTIMIZE", nil).to_s.strip.downcase
+      return DEFAULT_OPTIMIZE if raw.empty?
+      return true if %w[1 true yes on].include?(raw)
+      return false if %w[0 false no off].include?(raw)
+
+      DEFAULT_OPTIMIZE
     end
 
     def build_client
